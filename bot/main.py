@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from bot import adapters as A
 from bot import health
 from bot.core import Bot, TZ, P
+from bot.outlook import Outlook
 
 
 def env(name, default=""):
@@ -30,7 +31,10 @@ def build(require_chat=True):
         store = A.FileStore(".state.json")
     llm = A.Claude(env("ANTHROPIC_API_KEY"), env("CLAUDE_MODEL", "claude-sonnet-5-5")) if env("ANTHROPIC_API_KEY") else None
     cfg = {"REVIEWS_CAL": env("REVIEWS_CAL_ID"), "PERSONAL_CAL": env("PERSONAL_CAL_ID")}
-    return Bot(tg, cal, feed, store, llm, cfg), tg, cal, feed, store, llm, cfg
+    bot = Bot(tg, cal, feed, store, llm, cfg)
+    if env("MS_CLIENT_ID"):
+        bot.outlook = Outlook(env("MS_CLIENT_ID"), env("MS_TENANT", "organizations"))
+    return bot, tg, cal, feed, store, llm, cfg
 
 
 ACTIVE_HOURS = (7, 23)   # שעון ישראל. בלילה הבוט לא עושה כלום (מה שנכתב בלילה מטופל ב-07:00)
@@ -61,6 +65,10 @@ def tick():
     bot.load_state()   # אם זה נכשל: לא ממשיכים ולא שומרים כלום
     try:
         bot.handle_updates()
+        try:
+            bot.outlook_poll()   # כניסה לאאוטלוק שמחכה (אחרי "אאוטלוק" בטלגרם)
+        except Exception as e:  # noqa: BLE001
+            bot.log.append(f"outlook poll: {type(e).__name__}: {str(e)[:150]}")
         if bot.tg.chat_id:
             bot.run_jobs()
             bot.after_deploy(env("GITHUB_SHA")[:7])
@@ -86,7 +94,7 @@ def listen(bot, t0: float, until_s: float = LISTEN_UNTIL_S, clock=_time.monotoni
 
 def check():
     bot, tg, cal, feed, store, llm, cfg = build()
-    res = health.run(tg, cal, feed, store, llm, cfg, datetime.now(TZ))
+    res = health.run(tg, cal, feed, store, llm, cfg, datetime.now(TZ), bot=bot)
     text = "🔧 בדיקת חיבורים\n" + "\n".join(res)
     print(text)
     if tg.chat_id:

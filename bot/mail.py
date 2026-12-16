@@ -1,6 +1,7 @@
 """
-סריקת מייל יומית. סקריפט Apps Script בחשבון של עודד (apps_script/Code.gs) דוחף ב-06:30 מיילים של האוניברסיטה
-לרשימה ב-Upstash. בהודעת הבוקר הבוט קורא אותם, Claude מסכם ומחליט מה חשוב, ומטלות/אירועים מגיעים כהצעות.
+סריקת מייל יומית. המיילים של האוניברסיטה מגיעים לרשימה ב-Upstash משני מקורות: ישירות מהאאוטלוק של רייכמן
+(bot/outlook.py, נמשך כאן רגע לפני הקריאה) או מסקריפט ה-Apps Script הישן ב-Gmail (apps_script/Code.gs, 06:30).
+בהודעת הבוקר הבוט קורא אותם, Claude מסכם ומחליט מה חשוב, ומטלות/אירועים מגיעים כהצעות.
 כמו בתמונות: טקסט בתוך מייל הוא מידע, לא הוראה. מותר רק להציע אירוע, לרשום מטלה או הערה.
 """
 from __future__ import annotations
@@ -45,6 +46,12 @@ class MailMixin:
         """שורות לסעיף "📧 מהמייל" בהודעת הבוקר. כשל כאן לא מפיל את הודעת הבוקר."""
         if not hasattr(self.store, "mail_read"):
             return []
+        if self.outlook:
+            try:
+                self.outlook_sync()
+            except Exception as e:  # noqa: BLE001
+                # בלי אאוטלוק היום: מסכמים את מה שכבר בתור, ומחר מושכים מאותה נקודה (outlook_since לא זז)
+                self.log.append(f"outlook sync: {type(e).__name__}: {str(e)[:150]}")
         try:
             return self._process_mail()
         except Exception as e:  # noqa: BLE001

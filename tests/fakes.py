@@ -227,6 +227,20 @@ class MemStore:
     def mail_trim(self, n):
         self.mail = self.mail[n:]
 
+    def mail_push(self, items):
+        self.mail = list(self.mail) + list(items)
+
+    kv: dict = {}
+
+    def kv_get(self, key):
+        return self.kv.get(key)
+
+    def kv_set(self, key, value):
+        self.kv = {**self.kv, key: value}
+
+    def kv_del(self, key):
+        self.kv = {k: v for k, v in self.kv.items() if k != key}
+
 
 class FakeLLM:
     def __init__(self):

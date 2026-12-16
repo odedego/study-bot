@@ -300,6 +300,21 @@ class Upstash:
         if n > 0:
             self._cmd("LTRIM", self.MAIL, n, -1)
 
+    def mail_push(self, items: list[str]):
+        """מוסיף מיילים (JSON לכל מייל) לסוף התור. משמש את הסריקה מהאאוטלוק (bot/outlook.py)."""
+        if items:
+            self._cmd("RPUSH", self.MAIL, *items)
+
+    # מפתחות קטנים מחוץ למצב הבוט (טוקן האאוטלוק לא נכנס לגיבויים היומיים של המצב)
+    def kv_get(self, key: str):
+        return self._cmd("GET", key)
+
+    def kv_set(self, key: str, value: str):
+        self._cmd("SET", key, value)
+
+    def kv_del(self, key: str):
+        self._cmd("DEL", key)
+
 
 class FileStore:
     def __init__(self, path: str):
@@ -322,6 +337,20 @@ class FileStore:
 
     def mail_trim(self, n):
         self.mail = self.mail[n:]
+
+    def mail_push(self, items):
+        self.mail = list(self.mail) + list(items)
+
+    kv: dict = {}
+
+    def kv_get(self, key):
+        return self.kv.get(key)
+
+    def kv_set(self, key, value):
+        self.kv = {**self.kv, key: value}
+
+    def kv_del(self, key):
+        self.kv = {k: v for k, v in self.kv.items() if k != key}
 
 
 # ---------------------------------------------------------------- LLM (optional)

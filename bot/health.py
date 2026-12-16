@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 import planner as P
 
 
-def run(tg, cal, feed, store, llm, cfg: dict, now: datetime) -> list[str]:
+def run(tg, cal, feed, store, llm, cfg: dict, now: datetime, bot=None) -> list[str]:
     res = []
 
     def step(name, fn):
@@ -51,6 +51,17 @@ def run(tg, cal, feed, store, llm, cfg: dict, now: datetime) -> list[str]:
             raise RuntimeError("UPSTASH_URL לא הוגדר")
         return "יש מצב שמור" if store.load() else "ריק (ייטען מצב התחלתי)"
     step("Upstash", up)
+
+    def outlook():
+        if bot is None or not getattr(bot, "outlook", None):
+            return "לא הוגדר (חסר MS_CLIENT_ID)"
+        if not store.kv_get("study-bot:ms_token"):
+            return "מוגדר, עדיין בלי כניסה: לכתוב לבוט \"אאוטלוק\""
+        tok = bot.outlook.refresh(__import__("json").loads(store.kv_get("study-bot:ms_token"))["refresh_token"])
+        if tok.get("refresh_token"):
+            bot._outlook_save(tok)
+        return "מחובר (קריאת מייל)"
+    step("אאוטלוק רייכמן", outlook)
 
     def claude_ping():
         if not llm:

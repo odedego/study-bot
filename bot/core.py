@@ -33,6 +33,7 @@ from bot.extras import ExtrasMixin, PlanBlocked  # noqa: E402
 from bot.lessons_cal import LessonsCalMixin  # noqa: E402
 from bot.mail import MailMixin  # noqa: E402
 from bot.marathon import MarathonMixin  # noqa: E402
+from bot.outlook import OutlookMixin  # noqa: E402
 from bot.prep import PrepMixin  # noqa: E402
 from bot.report import ReportMixin  # noqa: E402
 from bot.tasks import TASK_ACTIONS, TasksMixin  # noqa: E402
@@ -163,7 +164,7 @@ LLM_TOOL = {"type": "object",
 COMMANDS = {"/start", "/help", "עזרה", "/today", "היום", "/tomorrow", "מחר", "/exams", "מבחנים", "/check", "בדיקה",
             "/marathon", "מרתון", "/absences", "היעדרויות", "נוכחות", "/week", "שבוע", "/tasks", "משימות", "/why", "למה", "מה עשית", "מה הבנת",
             "/schedule", "תזמונים", "זמני הודעות", "/material", "חומר", "נושאים", "/migrate", "מעבר",
-            "/recaps", "ריקאפים", "ריקאפים חסרים"}
+            "/recaps", "ריקאפים", "ריקאפים חסרים", "/outlook", "אאוטלוק", "outlook"}
 
 
 def command_of(text: str) -> str | None:
@@ -248,7 +249,7 @@ def parse_local(v: str) -> datetime:
     return x.replace(tzinfo=TZ) if x.tzinfo is None else x.astimezone(TZ)
 
 
-class Bot(ConvMixin, ExtrasMixin, LessonsCalMixin, MailMixin, MarathonMixin, PrepMixin, ReportMixin, TasksMixin):
+class Bot(ConvMixin, ExtrasMixin, LessonsCalMixin, MailMixin, MarathonMixin, OutlookMixin, PrepMixin, ReportMixin, TasksMixin):
     def __init__(self, tg, cal, feed, store, llm, cfg: dict, now_fn=None):
         self.tg, self.feed, self.store, self.llm = _ChatTG(tg, self), feed, store, llm
         self._approved = False
@@ -1577,6 +1578,9 @@ class Bot(ConvMixin, ExtrasMixin, LessonsCalMixin, MailMixin, MarathonMixin, Pre
         if cmd in ("/check", "בדיקה"):
             self.tg.send(self.health_text("🔧 בדיקת חיבורים"))
             return
+        if cmd in ("/outlook", "אאוטלוק", "outlook"):
+            self.outlook_login_start()
+            return
         if cmd in ("/recaps", "ריקאפים", "ריקאפים חסרים"):
             self.recaps_overview()
             return
@@ -1626,7 +1630,7 @@ class Bot(ConvMixin, ExtrasMixin, LessonsCalMixin, MailMixin, MarathonMixin, Pre
     def health_text(self, head: str) -> str:
         from bot import health
         cfg = {"REVIEWS_CAL": self.reviews_cal, "PERSONAL_CAL": self.personal_cal}
-        return head + "\n" + "\n".join(health.run(self.tg, self.cal, self.feed, self.store, self.llm, cfg, self.now))
+        return head + "\n" + "\n".join(health.run(self.tg, self.cal, self.feed, self.store, self.llm, cfg, self.now, bot=self))
 
     def after_deploy(self, sha: str):
         """פעם אחת אחרי כל עדכון קוד: בדיקת חיבורים קצרה בטלגרם, כדי שתקלה בעדכון תתגלה מיד."""
@@ -2485,11 +2489,11 @@ PLANNING_RULES = ("אחרי כל שיעור הבוט משבץ חזרה (סשן �
                   "אף פעם אחרי 23:00, ובערבי שני ורביעי לכל היותר סשן אחד. אירוע בגוגל אישי דוחק סשנים.")
 
 HELP = """אני בוט הלימודים שלך 📚
-• בבוקר (7:44): מה יש היום, שינויים במערכת, מיילים חשובים מהאוניברסיטה, מה צריך החלטה.
+• בבוקר (7:44): מה יש היום, שינויים במערכת, מיילים חשובים מהאוניברסיטה (מהאאוטלוק של רייכמן), מה צריך החלטה.
 • 20 דק׳ אחרי השיעור האחרון: ריקאפ. קודם נוכחות, ואחרי "הייתי" ציון הבנה. "לא הייתי" = הצעה לסשן השלמה.
 • 21:30: מה בוצע היום, ומה מחר. שני וחמישי 21:45: 💪 מה צריך חיזוק. מוצ״ש 21:00: סיכום שבוע ותוכנית לשבוע הבא.
 
-פקודות: היום · מחר · שבוע · מבחנים · מרתון · משימות · היעדרויות · בדיקה · למה · מעבר
+פקודות: היום · מחר · שבוע · מבחנים · מרתון · משימות · היעדרויות · בדיקה · למה · מעבר · אאוטלוק (חיבור מייל האוניברסיטה)
 "סיכום" (או "סכם לי את היום") = סיכום יום · "סיכום שבוע" = איך עובר השבוע
 "תכנון" (או "מה התכנון להיום") = הלו"ז של היום · "מה התכנון לשבוע" = תוכנית השבוע
 
