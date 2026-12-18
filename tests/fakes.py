@@ -227,6 +227,9 @@ class MemStore:
     def mail_trim(self, n):
         self.mail = self.mail[n:]
 
+    def mail_push(self, items):
+        self.mail = list(self.mail) + list(items)
+
 
 class FakeLLM:
     def __init__(self):

@@ -300,6 +300,11 @@ class Upstash:
         if n > 0:
             self._cmd("LTRIM", self.MAIL, n, -1)
 
+    def mail_push(self, items: list[str]):
+        """מוסיף מיילים (JSON לכל מייל) לסוף התור. משמש את הקריאה מגיליון המייל (bot/sheetmail.py)."""
+        if items:
+            self._cmd("RPUSH", self.MAIL, *items)
+
 
 class FileStore:
     def __init__(self, path: str):
@@ -322,6 +327,9 @@ class FileStore:
 
     def mail_trim(self, n):
         self.mail = self.mail[n:]
+
+    def mail_push(self, items):
+        self.mail = list(self.mail) + list(items)
 
 
 # ---------------------------------------------------------------- LLM (optional)

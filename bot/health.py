@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 import planner as P
 
 
-def run(tg, cal, feed, store, llm, cfg: dict, now: datetime) -> list[str]:
+def run(tg, cal, feed, store, llm, cfg: dict, now: datetime, bot=None) -> list[str]:
     res = []
 
     def step(name, fn):
@@ -51,6 +51,29 @@ def run(tg, cal, feed, store, llm, cfg: dict, now: datetime) -> list[str]:
             raise RuntimeError("UPSTASH_URL לא הוגדר")
         return "יש מצב שמור" if store.load() else "ריק (ייטען מצב התחלתי)"
     step("Upstash", up)
+
+    def mail_sheet():
+        sh = getattr(bot, "mail_sheet", None) if bot is not None else None
+        if not sh:
+            return "לא הוגדר (חסר MAIL_SHEET_ID)"
+        from bot.sheetmail import parse_when
+        try:
+            rows = sh.values("A2:B")
+        except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            if " 403" in msg and "has not been used" in msg or "SERVICE_DISABLED" in msg:
+                raise RuntimeError("צריך להפעיל את Google Sheets API בפרויקט של חשבון השירות (SETUP.md, סעיף 6)")
+            if " 403" in msg or " 404" in msg:
+                raise RuntimeError(f"אין גישה לגיליון: לשתף אותו לצפייה עם {getattr(sh, 'email', '') or 'חשבון השירות'}")
+            raise
+        dates = [d for d in (parse_when(r[1]) for r in rows if len(r) > 1) if d]
+        if not dates:
+            return f"מחובר, {len(rows)} שורות"
+        last = max(dates)
+        days = (now - last).days
+        warn = " ⚠️ לא נוספו שורות כבר כמה ימים: כדאי לבדוק שהמשימה המתוזמנת רצה" if days >= 4 else ""
+        return f"מחובר, {len(rows)} שורות, האחרונה מ-{last.astimezone(now.tzinfo):%d.%m %H:%M}{warn}"
+    step("גיליון המייל", mail_sheet)
 
     def claude_ping():
         if not llm:

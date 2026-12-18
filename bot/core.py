@@ -34,6 +34,7 @@ from bot.lessons_cal import LessonsCalMixin  # noqa: E402
 from bot.mail import MailMixin  # noqa: E402
 from bot.marathon import MarathonMixin  # noqa: E402
 from bot.prep import PrepMixin  # noqa: E402
+from bot.sheetmail import SheetMailMixin  # noqa: E402
 from bot.report import ReportMixin  # noqa: E402
 from bot.tasks import TASK_ACTIONS, TasksMixin  # noqa: E402
 
@@ -248,7 +249,7 @@ def parse_local(v: str) -> datetime:
     return x.replace(tzinfo=TZ) if x.tzinfo is None else x.astimezone(TZ)
 
 
-class Bot(ConvMixin, ExtrasMixin, LessonsCalMixin, MailMixin, MarathonMixin, PrepMixin, ReportMixin, TasksMixin):
+class Bot(ConvMixin, ExtrasMixin, LessonsCalMixin, MailMixin, MarathonMixin, PrepMixin, ReportMixin, SheetMailMixin, TasksMixin):
     def __init__(self, tg, cal, feed, store, llm, cfg: dict, now_fn=None):
         self.tg, self.feed, self.store, self.llm = _ChatTG(tg, self), feed, store, llm
         self._approved = False
@@ -1626,7 +1627,7 @@ class Bot(ConvMixin, ExtrasMixin, LessonsCalMixin, MailMixin, MarathonMixin, Pre
     def health_text(self, head: str) -> str:
         from bot import health
         cfg = {"REVIEWS_CAL": self.reviews_cal, "PERSONAL_CAL": self.personal_cal}
-        return head + "\n" + "\n".join(health.run(self.tg, self.cal, self.feed, self.store, self.llm, cfg, self.now))
+        return head + "\n" + "\n".join(health.run(self.tg, self.cal, self.feed, self.store, self.llm, cfg, self.now, bot=self))
 
     def after_deploy(self, sha: str):
         """פעם אחת אחרי כל עדכון קוד: בדיקת חיבורים קצרה בטלגרם, כדי שתקלה בעדכון תתגלה מיד."""

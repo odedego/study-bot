@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from bot import adapters as A
 from bot import health
 from bot.core import Bot, TZ, P
+from bot.sheetmail import Sheet
 
 
 def env(name, default=""):
@@ -86,7 +87,7 @@ def listen(bot, t0: float, until_s: float = LISTEN_UNTIL_S, clock=_time.monotoni
 
 def check():
     bot, tg, cal, feed, store, llm, cfg = build()
-    res = health.run(tg, cal, feed, store, llm, cfg, datetime.now(TZ))
+    res = health.run(tg, cal, feed, store, llm, cfg, datetime.now(TZ), bot=bot)
     text = "🔧 בדיקת חיבורים\n" + "\n".join(res)
     print(text)
     if tg.chat_id:

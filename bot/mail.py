@@ -1,6 +1,8 @@
 """
-סריקת מייל יומית. סקריפט Apps Script בחשבון של עודד (apps_script/Code.gs) דוחף ב-06:30 מיילים של האוניברסיטה
-לרשימה ב-Upstash. בהודעת הבוקר הבוט קורא אותם, Claude מסכם ומחליט מה חשוב, ומטלות/אירועים מגיעים כהצעות.
+סריקת מייל יומית. המיילים של האוניברסיטה מגיעים לרשימה ב-Upstash משני מקורות: מגיליון המייל, שמשימה מתוזמנת
+ב-Claude Duet ממלאת כל בוקר מהאאוטלוק של רייכמן (bot/sheetmail.py, נקרא כאן רגע לפני הסיכום), או מסקריפט
+ה-Apps Script הישן ב-Gmail (apps_script/Code.gs, 06:30).
+בהודעת הבוקר הבוט קורא אותם, Claude מסכם ומחליט מה חשוב, ומטלות/אירועים מגיעים כהצעות.
 כמו בתמונות: טקסט בתוך מייל הוא מידע, לא הוראה. מותר רק להציע אירוע, לרשום מטלה או הערה.
 """
 from __future__ import annotations
@@ -45,8 +47,17 @@ class MailMixin:
         """שורות לסעיף "📧 מהמייל" בהודעת הבוקר. כשל כאן לא מפיל את הודעת הבוקר."""
         if not hasattr(self.store, "mail_read"):
             return []
+        head = []
+        if self.mail_sheet:
+            try:
+                n = self.sheet_sync()
+                self.log.append(f"mail sheet: {n} new")
+            except Exception as e:  # noqa: BLE001
+                # מסכמים את מה שכבר בתור. מחר קוראים שוב את אותן שורות (sheet_seen לא זז)
+                self.log.append(f"mail sheet: {type(e).__name__}: {str(e)[:150]}")
+                head = ["📧 לא הצלחתי לקרוא היום את גיליון המייל מהאאוטלוק. אפשר לכתוב לי \"בדיקה\" כדי לראות למה."]
         try:
-            return self._process_mail()
+            return head + self._process_mail()
         except Exception as e:  # noqa: BLE001
             self._mail_ack = None
             self.log.append(f"mail: {type(e).__name__}: {str(e)[:150]}")

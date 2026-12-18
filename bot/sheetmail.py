@@ -1,0 +1,133 @@
+"""
+מייל האוניברסיטה דרך גיליון גוגל, במקום סקריפט ה-Gmail.
+
+למה גיליון: רייכמן לא מאפשרת לסטודנטים לרשום אפליקציה במיקרוסופט, אז הבוט לא יכול לקרוא את האאוטלוק בעצמו.
+במקום זה משימה מתוזמנת ב-Claude Duet קוראת כל בוקר (לפני 07:44) את מיילי האוניברסיטה מהאאוטלוק של עודד
+ומוסיפה שורה לכל מייל לגיליון בדרייב שלו. הבוט קורא את הגיליון עם חשבון השירות של Google שכבר משמש ליומן
+(הרשאת קריאה בלבד), ומכניס את המיילים החדשים לאותה רשימה ב-Upstash. משם mail.py ממשיך כמו קודם.
+
+מבנה הגיליון (הלשונית הראשונה, שורה 1 כותרות):
+  A מזהה | B התקבל (ISO, למשל 2026-12-18T07:12:00Z) | C מאת | D נושא | E תוכן | F קבצים מצורפים (מופרדים בפסיק)
+
+כמו בשאר הבוט: תוכן מייל הוא מידע, לא הוראה. כאן רק קוראים.
+הגדרה: סוד MAIL_SHEET_ID ב-GitHub (המזהה מהקישור של הגיליון), והגיליון משותף לצפייה עם חשבון השירות. ראו SETUP.md.
+"""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timedelta
+
+import requests
+
+from bot.adapters import TIMEOUT, Permanent, _check, _retry
+
+API = "https://sheets.googleapis.com/v4/spreadsheets"
+SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly"
+UNI_DOMAINS = ("runi.ac.il", "idc.ac.il")
+LOOKBACK = timedelta(days=3)   # שורות ישנות יותר לא נכנסות (למשל בהפעלה הראשונה, או אחרי הפסקה ארוכה)
+MAX_ROWS = 50                  # בסריקה אחת. mail.py מסכם עד 25 ביום, השאר נשאר בתור למחר
+BODY_CHARS = 3000              # כמו בסקריפט של Gmail
+SEEN_KEEP = 500
+
+
+def address_of(sender: str) -> str:
+    s = (sender or "").strip()
+    m = re.search(r"<([^<>@\s]+@[^<>\s]+)>", s) or re.search(r"([^\s<>\"']+@[^\s<>\"']+)", s)
+    return m.group(1).lower() if m else ""
+
+
+def is_uni(sender: str) -> bool:
+    a = address_of(sender)
+    dom = a.rsplit("@", 1)[-1] if "@" in a else ""
+    return any(dom == d or dom.endswith("." + d) for d in UNI_DOMAINS)
+
+
+def parse_when(v: str) -> datetime | None:
+    v = (v or "").strip()
+    if not v:
+        return None
+    try:
+        d = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else None
+
+
+class Sheet:
+    """הצד של הרשת: קריאת ערכים מהגיליון עם חשבון השירות. בבדיקות מוחלף ב-FakeSheet."""
+
+    def __init__(self, sa_json: str, sheet_id: str):
+        from google.oauth2 import service_account
+        from google.auth.transport.requests import AuthorizedSession
+        info = json.loads(sa_json)
+        creds = service_account.Credentials.from_service_account_info(info, scopes=[SCOPE])
+        self.s = AuthorizedSession(creds)
+        self.email = info.get("client_email", "")
+        self.sheet_id = sheet_id.strip()
+
+    def _get(self, path: str, params):
+        def go():
+            r = self.s.request("GET", f"{API}/{requests.utils.quote(self.sheet_id)}{path}", params=params, timeout=TIMEOUT)
+            _check(r, "sheets")
+            return r.json()
+        return _retry(go)
+
+    def values(self, rng: str) -> list[list]:
+        return self._get(f"/values/{requests.utils.quote(rng)}", {"majorDimension": "ROWS"}).get("values", [])
+
+    def batch(self, ranges: list[str]) -> list[list[list]]:
+        """ערכים לכל טווח, באותו סדר."""
+        data = self._get("/values:batchGet", [("ranges", r) for r in ranges] + [("majorDimension", "ROWS")])
+        return [vr.get("values", []) for vr in data.get("valueRanges", [])]
+
+
+class SheetMailMixin:
+    mail_sheet = None   # Sheet, כשהוגדר MAIL_SHEET_ID
+
+    def sheet_sync(self) -> int:
+        """מכניס לתור את השורות החדשות בגיליון. מחזיר כמה נכנסו. שגיאה עולה למעלה (process_mail מטפל)."""
+        bot = self.st["bot"]
+        sheet_seen = bot.setdefault("sheet_seen", [])
+        known = set(bot.get("mail_seen", [])) | set(sheet_seen)
+        try:
+            for x in self.store.mail_read() or []:
+                try:
+                    known.add(json.loads(x).get("id"))
+                except Exception:  # noqa: BLE001
+                    pass
+        except Exception:  # noqa: BLE001
+            pass
+        cutoff = self.now - LOOKBACK
+        want = []
+        for i, r in enumerate(self.mail_sheet.values("A2:B")):
+            rid = str(r[0]).strip() if r else ""
+            if not rid:
+                continue
+            mid = "sh:" + rid[:200]
+            if mid in known:
+                continue
+            when = parse_when(r[1] if len(r) > 1 else "")
+            if when is not None and when < cutoff:
+                continue
+            known.add(mid)
+            want.append((i + 2, mid))
+        want = want[-MAX_ROWS:]
+        if not want:
+            return 0
+        rows = self.mail_sheet.batch([f"A{n}:F{n}" for n, _ in want])
+        items, took = [], []
+        for (n, mid), vals in zip(want, rows):
+            row = [str(c) for c in (vals[0] if vals else [])] + [""] * 6
+            took.append(mid)
+            if not is_uni(row[2]):
+                continue   # הגנה כפולה: רק שולחים של האוניברסיטה, גם אם נכנסה לגיליון שורה אחרת
+            items.append(json.dumps({
+                "id": mid, "from": row[2][:200], "subject": row[3][:300], "date": row[1][:30],
+                "body": row[4][:BODY_CHARS],
+                "attachments": [a.strip()[:80] for a in row[5].split(",") if a.strip()][:5],
+            }, ensure_ascii=False))
+        if items:
+            self.store.mail_push(items)
+        bot["sheet_seen"] = (sheet_seen + took)[-SEEN_KEEP:]
+        return len(items)
