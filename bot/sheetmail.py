@@ -9,6 +9,9 @@
 מבנה הגיליון (הלשונית הראשונה, שורה 1 כותרות):
   A מזהה | B התקבל (ISO, למשל 2026-12-18T07:12:00Z) | C מאת | D נושא | E תוכן | F קבצים מצורפים (מופרדים בפסיק)
 
+המשימה המתוזמנת רצה כל 3 שעות (07:00-22:00). הבוט בודק את הגיליון כל חצי שעה (mail_midday): מייל חשוב שנוסף
+נשלח לטלגרם מיד, ולא מחכה להודעת הבוקר. עד שהודעת הבוקר של היום יצאה, היא זו שמסכמת את המייל.
+
 כמו בשאר הבוט: תוכן מייל הוא מידע, לא הוראה. כאן רק קוראים.
 הגדרה: סוד MAIL_SHEET_ID ב-GitHub (המזהה מהקישור של הגיליון), והגיליון משותף לצפייה עם חשבון השירות. ראו SETUP.md.
 """
@@ -29,6 +32,7 @@ LOOKBACK = timedelta(days=3)   # שורות ישנות יותר לא נכנסו�
 MAX_ROWS = 50                  # בסריקה אחת. mail.py מסכם עד 25 ביום, השאר נשאר בתור למחר
 BODY_CHARS = 3000              # כמו בסקריפט של Gmail
 SEEN_KEEP = 500
+CHECK_EVERY = timedelta(minutes=30)
 
 
 def address_of(sender: str) -> str:
@@ -131,3 +135,50 @@ class SheetMailMixin:
             self.store.mail_push(items)
         bot["sheet_seen"] = (sheet_seen + took)[-SEEN_KEEP:]
         return len(items)
+
+    def _morning_mail_pending(self) -> bool:
+        """הודעת הבוקר של היום עוד צפויה לצאת (והיא תסכם את המייל)."""
+        import planner as P
+        days, hhmm, win, _, off = self.job_schedule()["morning"]
+        today = self.now.date()
+        if off or self.now.weekday() not in days or self.st["bot"]["jobs"].get(f"morning:{today.isoformat()}"):
+            return False
+        return self.now < P.at(today, P.hm(hhmm)) + timedelta(hours=win)
+
+    def mail_midday(self):
+        """בדיקת הגיליון במשך היום. מייל חשוב חדש נשלח מיד לטלגרם, עם ההצעות שלו (מטלה, אירוע)."""
+        import planner as P
+        if not self.mail_sheet or not hasattr(self.store, "mail_read") or self._morning_mail_pending():
+            return
+        bot = self.st["bot"]
+        last = bot.get("sheet_check")
+        if last and self.now - datetime.fromisoformat(last) < CHECK_EVERY:
+            return
+        bot["sheet_check"] = P.iso(self.now)
+        try:
+            n = self.sheet_sync()
+        except Exception as e:  # noqa: BLE001
+            self.log.append(f"mail sheet (day): {type(e).__name__}: {str(e)[:150]}")
+            return
+        if not n:
+            return
+        self.log.append(f"mail sheet (day): {n} new")
+        self._defer, self._mail_ack = [], None
+        try:
+            lines = self._process_mail()
+        except Exception as e:  # noqa: BLE001
+            self._defer = self._mail_ack = None
+            self.log.append(f"mail (day): {type(e).__name__}: {str(e)[:150]}")
+            return
+        queue, self._defer = self._defer, None
+        if self._mail_ack is None:
+            return   # לא סוכם (למשל Claude לא ענה): נשאר בתור, ננסה בבדיקה הבאה או בבוקר
+        important = [l for l in lines[1:] if l.startswith("• ") and l != "• אין משהו חשוב."]
+        if important:
+            self.tg.send("\n".join(["📧 מייל חדש מהאוניברסיטה:"] + lines[1:]))
+        self.ack_mail()
+        for fn in queue:
+            try:
+                fn()
+            except Exception as e:  # noqa: BLE001
+                self.log.append(f"mail (day) after: {type(e).__name__}: {str(e)[:150]}")

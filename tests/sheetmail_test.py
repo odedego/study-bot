@@ -144,6 +144,65 @@ def run():
     s.error = Permanent("sheets: 403 Google Sheets API has not been used in project 1 before or it is disabled")
     check("Google Sheets API" in health_line(b3), "הסבר על הפעלת ה-API")
 
+    print("במשך היום: מייל חשוב נשלח מיד")
+    e4 = make_env("2026-12-21 13:10")
+    b4 = bot_of(e4)
+    b4.load_state()
+    b4.st["bot"]["jobs"]["morning:2026-12-21"] = "done"
+    sh4 = FakeSheet([["d1", iso(b4, 0.5), "Moodlenoreply@runi.ac.il", "מטלה 9 בחשבונאות", "להגיש עד 23.12 08:00", ""],
+                     ["d2", iso(b4, 0.4), "news@runi.ac.il", "ניוזלטר", "אירועים", ""]])
+    b4.mail_sheet = sh4
+    e4["llm"].script.append({"items": [
+        {"id": "sh:d1", "important": True, "summary": "חשבונאות: מטלה 9, הגשה עד 23.12 08:00",
+         "actions": [{"action": "assignment", "course": "intro", "title": "מטלה 9", "due": "2026-12-23"}]},
+        {"id": "sh:d2", "important": False, "summary": "ניוזלטר"}]})
+    n0 = len(e4["tg"].sent)
+    b4.mail_midday()
+    out = e4["tg"].sent[n0:]
+    msg = next((m for m in out if m["text"].startswith("📧 מייל חדש")), None)
+    check(msg is not None and "מטלה 9" in msg["text"] and "ועוד 1" in msg["text"], "הודעה מיידית עם המייל החשוב")
+    check(any(a.get("title") == "מטלה 9" for a in b4.st.get("assignments", [])), "המטלה נרשמה")
+    check(b4.store.mail == [], "התור התרוקן")
+    check({"sh:d1", "sh:d2"} <= set(b4.st["bot"]["mail_seen"]), "סומנו כנראו")
+
+    print("במשך היום: לא בודק שוב לפני חצי שעה, ובלי חדשים לא שולח")
+    sh4.rows.append(["d3", iso(b4, 0.1), "x@runi.ac.il", "שינוי חדר", "C110", ""])
+    n1 = len(e4["tg"].sent)
+    b4.mail_midday()
+    check(len(e4["tg"].sent) == n1 and b4.store.mail == [], "פחות מחצי שעה: לא נבדק")
+
+    print("במשך היום: רק מיילים לא חשובים, בלי הודעה")
+    b4.now = b4.now + timedelta(minutes=31)
+    e4["llm"].script.append({"items": [{"id": "sh:d3", "important": False, "summary": "כללי"}]})
+    b4.mail_midday()
+    check(len(e4["tg"].sent) == n1, "לא נשלחה הודעה")
+    check(b4.store.mail == [] and "sh:d3" in b4.st["bot"]["mail_seen"], "טופל ונוקה")
+
+    print("במשך היום: Claude לא עונה, המייל נשאר בתור בלי הודעה")
+    sh4.rows.append(["d4", iso(b4, 0.1), "x@runi.ac.il", "בוחן", "ביום ראשון", ""])
+    b4.now = b4.now + timedelta(minutes=31)
+    e4["llm"].down = True
+    b4.mail_midday()
+    e4["llm"].down = False
+    check(len(e4["tg"].sent) == n1 and len(b4.store.mail) == 1, "נשאר בתור, בלי הודעת כישלון")
+
+    print("לפני הודעת הבוקר: לא בודקים (היא תסכם)")
+    e5 = make_env("2026-12-21 07:20")
+    b5 = bot_of(e5)
+    b5.load_state()
+    b5.mail_sheet = FakeSheet([["z1", iso(b5, 0.5), "x@runi.ac.il", "חשוב", "", ""]])
+    b5.mail_midday()
+    check(b5.store.mail == [] and not b5.st["bot"].get("sheet_check"), "לא נגע בגיליון")
+    print("בשבת (בלי הודעת בוקר): בודקים")
+    e6 = make_env("2026-12-19 11:00")
+    b6 = bot_of(e6)
+    b6.load_state()
+    b6.mail_sheet = FakeSheet([["s1", iso(b6, 0.5), "x@runi.ac.il", "שינוי מועד", "", ""]])
+    e6["llm"].script.append({"items": [{"id": "sh:s1", "important": True, "summary": "שינוי מועד", "actions": []}]})
+    n6 = len(e6["tg"].sent)
+    b6.mail_midday()
+    check(any(m["text"].startswith("📧 מייל חדש") for m in e6["tg"].sent[n6:]), "נשלח")
+
     print("\nALL PASS" if not FAILS else f"\n{len(FAILS)} FAILURES")
     return not FAILS
 

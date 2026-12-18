@@ -64,6 +64,10 @@ def tick():
         bot.handle_updates()
         if bot.tg.chat_id:
             bot.run_jobs()
+            try:
+                bot.mail_midday()   # מייל חשוב מהגיליון במשך היום, בלי לחכות להודעת הבוקר
+            except Exception as e:  # noqa: BLE001
+                bot.log.append(f"mail midday: {type(e).__name__}: {str(e)[:150]}")
             bot.after_deploy(env("GITHUB_SHA")[:7])
             listen(bot, t0)
     finally:
