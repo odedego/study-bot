@@ -1353,8 +1353,16 @@ class Bot(ConvMixin, ExtrasMixin, LessonsCalMixin, MailMixin, MarathonMixin, Mar
         return out
 
     def handle_updates(self, timeout: int = 0) -> int:
+        from bot.adapters import Permanent
         b = self.st["bot"]
-        ups = self.tg.get_updates(b["offset"], timeout) if timeout else self.tg.get_updates(b["offset"])
+        try:
+            ups = self.tg.get_updates(b["offset"], timeout) if timeout else self.tg.get_updates(b["offset"])
+        except Permanent:
+            raise   # טוקן שגוי וכו': שההרצה תיכשל ונדע
+        except Exception as e:  # noqa: BLE001
+            # ניתוק רגעי מטלגרם (למשל Connection reset). ההרצה של הדקה הבאה תמשוך את ההודעות, אז לא מפילים את ההרצה.
+            self.log.append(f"telegram poll: {str(e)[:150]}")
+            return 0
         if ups or not timeout:
             self.log.append(f"updates: {len(ups)} (offset {b['offset']})")
         for i, u in enumerate(self._merge_texts(ups)):
