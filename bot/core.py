@@ -28,6 +28,7 @@ import planner as P  # noqa: E402
 from bot import semester as SEM  # noqa: E402
 from bot import suggest as SUG  # noqa: E402
 from bot import topics as TOP  # noqa: E402
+from bot import gapmap as GAPMAP  # noqa: E402
 from bot.conv import ConvMixin  # noqa: E402
 from bot.extras import ExtrasMixin, PlanBlocked  # noqa: E402
 from bot.lessons_cal import LessonsCalMixin  # noqa: E402
@@ -286,6 +287,8 @@ class Bot(ConvMixin, ExtrasMixin, LessonsCalMixin, MailMixin, MarathonMixin, Mar
         base["pending_questions"] = [q for q in base.get("pending_questions", []) if not (q.get("id") == "q1" and "מבחן או עבודה" in q.get("text", ""))]
         self.st = base
         self.seed_deadlines()
+        if GAPMAP.apply(self.st, self.now.date().isoformat()):
+            self.log.append("state: gap map from questionnaire applied")
 
     @property
     def frozen(self) -> bool:
@@ -2131,7 +2134,8 @@ class Bot(ConvMixin, ExtrasMixin, LessonsCalMixin, MailMixin, MarathonMixin, Mar
         if act == "review_sheet":
             only = a.get("course") if a.get("course") in COURSES else None
             res = self.send_review_sheet(only)
-            return res or ("" if only or not a.get("course") else "לא זיהיתי את הקורס, שלחתי דף לכל הקורסים.")
+            note = "לא זיהיתי את הקורס, שלחתי דף לכל הקורסים." if a.get("course") and not only else ""
+            return "\n".join(x for x in (note, res) if x)
         if act == "marathon_start":
             return self.mar_set_start(a.get("date"))
         raise ValueError("פעולה לא מוכרת")
