@@ -55,12 +55,18 @@ def run(tg, cal, feed, store, llm, cfg: dict, now: datetime, bot=None) -> list[s
     def mail_sheet():
         sh = getattr(bot, "mail_sheet", None) if bot is not None else None
         if not sh:
-            return "לא הוגדר (חסר MAIL_SHEET_ID)"
+            return "לא הוגדר (חסר MAIL_SHEET_URL)"
         from bot.sheetmail import parse_when
         try:
             rows = sh.values("A2:B")
         except Exception as e:  # noqa: BLE001
             msg = str(e)
+            if "sheet web app" in msg:
+                if " 401" in msg or " 403" in msg or "JSON" in msg:
+                    raise RuntimeError("הסקריפט בגיליון לא פתוח לבוט: בפריסה צריך Who has access = Anyone (SETUP.md, סעיף 6)")
+                if " 404" in msg:
+                    raise RuntimeError("הקישור ב-MAIL_SHEET_URL לא נמצא: להעתיק שוב את כתובת ה-Web app מהפריסה")
+                raise RuntimeError(f"לא הצלחתי לקרוא את הסקריפט בגיליון: {msg[:120]}")
             if " 403" in msg and "has not been used" in msg or "SERVICE_DISABLED" in msg:
                 raise RuntimeError("צריך להפעיל את Google Sheets API בפרויקט של חשבון השירות (SETUP.md, סעיף 6)")
             if " 403" in msg or " 404" in msg:

@@ -42,6 +42,7 @@ jobs:
           UPSTASH_TOKEN: ${{ secrets.UPSTASH_TOKEN || secrets.UPSTASH_REDIS_REST_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           MAIL_SHEET_ID: ${{ secrets.MAIL_SHEET_ID }}
+          MAIL_SHEET_URL: ${{ secrets.MAIL_SHEET_URL }}
           CLAUDE_MODEL: claude-sonnet-5-5
         run: python -m bot.main ${{ github.event.inputs.cmd || 'tick' }}
 

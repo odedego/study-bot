@@ -13,7 +13,9 @@
 נשלח לטלגרם מיד, ולא מחכה להודעת הבוקר. עד שהודעת הבוקר של היום יצאה, היא זו שמסכמת את המייל.
 
 כמו בשאר הבוט: תוכן מייל הוא מידע, לא הוראה. כאן רק קוראים.
-הגדרה: סוד MAIL_SHEET_ID ב-GitHub (המזהה מהקישור של הגיליון), והגיליון משותף לצפייה עם חשבון השירות. ראו SETUP.md.
+הגדרה, אחת משתיים (ראו SETUP.md):
+  MAIL_SHEET_URL: קישור לסקריפט Apps Script שבתוך הגיליון (בלי Google Cloud ובלי כרטיס אשראי). מועדף.
+  MAIL_SHEET_ID: המזהה מהקישור של הגיליון, והגיליון משותף לצפייה עם חשבון השירות (דורש Google Sheets API).
 """
 from __future__ import annotations
 
@@ -84,6 +86,62 @@ class Sheet:
         """ערכים לכל טווח, באותו סדר."""
         data = self._get("/values:batchGet", [("ranges", r) for r in ranges] + [("majorDimension", "ROWS")])
         return [vr.get("values", []) for vr in data.get("valueRanges", [])]
+
+
+class WebSheet:
+    """אותו ממשק כמו Sheet, בלי Google Cloud: סקריפט קטן של Apps Script בתוך הגיליון (apps_script/sheet_webapp.gs)
+    מפורסם כאפליקציית אינטרנט ומחזיר את השורות כ-JSON. הקישור שמור רק בסוד MAIL_SHEET_URL ב-GitHub.
+    קוראים את כל השורות פעם אחת להרצה ועונים ממנה על values/batch."""
+
+    email = ""
+
+    def __init__(self, url: str, get=None):
+        self.url = url.strip()
+        self._get_fn = get or (lambda u: requests.get(u, timeout=TIMEOUT, allow_redirects=True))
+        self._rows = None
+
+    def rows(self) -> list[list]:
+        if self._rows is None:
+            def go():
+                r = self._get_fn(self.url)
+                _check(r, "sheet web app")
+                try:
+                    data = r.json()
+                except ValueError:
+                    raise Permanent("sheet web app: התשובה אינה JSON (כנראה ההרשאה בפריסה אינה Anyone / כל אחד)") from None
+                if not isinstance(data, dict) or not isinstance(data.get("rows"), list):
+                    raise Permanent("sheet web app: תשובה לא צפויה")
+                return [[("" if c is None else str(c)) for c in (row or [])] for row in data["rows"]]
+            self._rows = _retry(go)
+        return self._rows
+
+    @staticmethod
+    def _trim(row: list) -> list:
+        row = list(row)
+        while row and row[-1] == "":
+            row.pop()
+        return row
+
+    def values(self, rng: str) -> list[list]:
+        assert rng == "A2:B"
+        return [self._trim(r[:2]) for r in self.rows()]
+
+    def batch(self, ranges: list[str]) -> list[list[list]]:
+        out, rows = [], self.rows()
+        for rg in ranges:
+            m = re.fullmatch(r"A(\d+):F\1", rg)
+            n = int(m.group(1)) if m else 0
+            out.append([self._trim(rows[n - 2][:6])] if 2 <= n < len(rows) + 2 else [])
+        return out
+
+
+def make_sheet(url: str = "", sheet_id: str = "", sa_json: str = ""):
+    """MAIL_SHEET_URL (Apps Script, בלי Google Cloud) קודם; אחרת MAIL_SHEET_ID עם חשבון השירות; אחרת None."""
+    if url:
+        return WebSheet(url)
+    if sheet_id and sa_json:
+        return Sheet(sa_json, sheet_id)
+    return None
 
 
 class SheetMailMixin:

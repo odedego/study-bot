@@ -144,6 +144,61 @@ def run():
     s.error = Permanent("sheets: 403 Google Sheets API has not been used in project 1 before or it is disabled")
     check("Google Sheets API" in health_line(b3), "הסבר על הפעלת ה-API")
 
+    print("קריאה דרך Apps Script (בלי Google Cloud)")
+
+    class Resp:
+        def __init__(self, code, body):
+            self.status_code, self.body = code, body
+
+        def json(self):
+            if isinstance(self.body, str):
+                raise ValueError("not json")
+            return self.body
+    calls = []
+    rows = [["w1", iso(b3, 1), "Moodlenoreply@runi.ac.il", "מטלה 9", "עד 30.12", ""],
+            ["w2", iso(b3, 2), "spam@gmail.com", "פרסומת", "", ""], ["", "", "", "", "", ""]]
+    ws = SM.WebSheet("https://script.example/exec", get=lambda u: calls.append(u) or Resp(200, {"rows": rows}))
+    check(ws.values("A2:B") == [["w1", rows[0][1]], ["w2", rows[1][1]], []], "values מהסקריפט")
+    check(ws.batch(["A2:F2", "A3:F3", "A9:F9"]) == [[rows[0][:5]], [rows[1][:4]], []], "batch מהסקריפט (בלי תאים ריקים בסוף)")
+    check(len(calls) == 1, "קריאה אחת לסקריפט בכל הרצה")
+    e7 = make_env("2026-12-21 07:40")
+    b7 = bot_of(e7)
+    b7.load_state()
+    b7.mail_sheet = SM.WebSheet("u", get=lambda u: Resp(200, {"rows": rows}))
+    check(b7.sheet_sync() == 1 and json.loads(b7.store.mail[0])["subject"] == "מטלה 9", "מייל מהסקריפט נכנס לתור, רק מהאוניברסיטה")
+    b3.mail_sheet = SM.WebSheet("u", get=lambda u: Resp(200, {"rows": rows}))
+    check(health_line(b3).startswith("✅"), "בדיקת חיבורים: הסקריפט מחובר")
+    b3.mail_sheet = SM.WebSheet("u", get=lambda u: Resp(200, "<html>Sign in</html>"))
+    line = health_line(b3)
+    check(line.startswith("❌") and "Anyone" in line, f"הסבר על הרשאת הפריסה: {line}")
+    b3.mail_sheet = SM.WebSheet("u", get=lambda u: Resp(404, {}))
+    check("לא נמצא" in health_line(b3), "הסבר על קישור שגוי")
+    check(isinstance(SM.make_sheet("https://x/exec", "id", "{}"), SM.WebSheet), "MAIL_SHEET_URL קודם")
+    check(SM.make_sheet("", "", "") is None, "בלי הגדרה: אין גיליון")
+
+    print("build() מחבר את הגיליון")
+    import bot.main as M
+    saved = {k: os.environ.get(k) for k in ("MAIL_SHEET_URL", "MAIL_SHEET_ID", "UPSTASH_URL", "GITHUB_ACTIONS", "ANTHROPIC_API_KEY")}
+    origs = (M.A.Telegram, M.A.Calendar, M.A.Feed)
+    try:
+        M.A.Telegram = lambda *a: type("T", (), {"chat_id": ""})()
+        M.A.Calendar = lambda *a: object()
+        M.A.Feed = lambda *a: object()
+        for k in saved:
+            os.environ.pop(k, None)
+        os.environ["MAIL_SHEET_URL"] = "https://script.example/exec"
+        bb = M.build()[0]
+        check(isinstance(bb.mail_sheet, SM.WebSheet), "build: גיליון דרך הסקריפט")
+        os.environ.pop("MAIL_SHEET_URL")
+        check(M.build()[0].mail_sheet is None, "build: בלי הגדרה")
+    finally:
+        M.A.Telegram, M.A.Calendar, M.A.Feed = origs
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
     print("במשך היום: מייל חשוב נשלח מיד")
     e4 = make_env("2026-12-21 13:10")
     b4 = bot_of(e4)

@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from bot import adapters as A
 from bot import health
 from bot.core import Bot, TZ, P
-from bot.sheetmail import Sheet
+from bot.sheetmail import make_sheet
 
 
 def env(name, default=""):
@@ -31,7 +31,12 @@ def build(require_chat=True):
         store = A.FileStore(".state.json")
     llm = A.Claude(env("ANTHROPIC_API_KEY"), env("CLAUDE_MODEL", "claude-sonnet-5-5")) if env("ANTHROPIC_API_KEY") else None
     cfg = {"REVIEWS_CAL": env("REVIEWS_CAL_ID"), "PERSONAL_CAL": env("PERSONAL_CAL_ID")}
-    return Bot(tg, cal, feed, store, llm, cfg), tg, cal, feed, store, llm, cfg
+    bot = Bot(tg, cal, feed, store, llm, cfg)
+    try:
+        bot.mail_sheet = make_sheet(env("MAIL_SHEET_URL"), env("MAIL_SHEET_ID"), env("GOOGLE_SA_JSON"))
+    except Exception as e:  # noqa: BLE001   הגדרה שבורה של הגיליון לא עוצרת את הבוט
+        print(f"mail sheet: {type(e).__name__}: {str(e)[:150]}")
+    return bot, tg, cal, feed, store, llm, cfg
 
 
 ACTIVE_HOURS = (7, 23)   # שעון ישראל. בלילה הבוט לא עושה כלום (מה שנכתב בלילה מטופל ב-07:00)
